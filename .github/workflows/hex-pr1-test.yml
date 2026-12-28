@@ -1,4 +1,4 @@
-name: Hex PR 1 macOS audio comparison
+name: Hex PR 1 macOS test build
 on:
   push:
     branches: [codex/hex-pr1-dmg]
@@ -6,30 +6,42 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        revision: [a95b5ce15e3ec6d1c3d77a7547ef00091b48c3c4, 2fc40c045939db288cab6357a2afd0359493a3da]
+  dmg:
     runs-on: macos-26
-    timeout-minutes: 110
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ matrix.revision }}
+          ref: a95b5ce15e3ec6d1c3d77a7547ef00091b48c3c4
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
           toolchain: stable
-          components: rustfmt, clippy
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32
-        with:
-          tool: cargo-nextest
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
       - run: xcrun --sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
-      - name: Run the audio timing test alone
-        run: cargo nextest run --locked -p "$(cargo pkgid)" --bin hex settled_guard_stops_polling_and_restore_steps_smoothly
-      - name: Check PR with Clippy
-        if: ${{ !cancelled() && matrix.revision == 'a95b5ce15e3ec6d1c3d77a7547ef00091b48c3c4' }}
-        run: cargo clippy --locked -p "$(cargo pkgid)" -p scrawl-capture --bin hex --lib --tests -- -D warnings
+      - name: Package and verify Apple Silicon test app
+        run: |
+          set -euo pipefail
+          scripts/setup.sh
+          bundle=$(HEX_TEST_BUILD=1 scripts/build-app.sh)
+          stage="$RUNNER_TEMP/volume"
+          mkdir -p "$stage" dist
+          ditto "$bundle" "$stage/Hex Test.app"
+          ln -s /Applications "$stage/Applications"
+          dmg=dist/Hex-Test-PR1-a95b5ce-arm64.dmg
+          hdiutil create -volname "Hex Test" -srcfolder "$stage" -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/verify"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          codesign --verify --deep --strict --verbose=2 "$mount/Hex Test.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$mount/Hex Test.app/Contents/Info.plist")" = anomaly.hex.test
+          lipo "$mount/Hex Test.app/Contents/MacOS/hex" -verify_arch arm64
+          cd dist
+          shasum -a 256 *.dmg | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Hex-Test-PR1-a95b5ce-arm64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
