@@ -88,7 +88,8 @@ pub(super) fn permissions_section(ui: &Ui, p: Paint) -> Option<El> {
     if !ui.platform.caps.permissions {
         return None;
     }
-    let warnings = crate::desktop::onboarding::permission_warnings(ui.platform.permissions);
+    let warnings =
+        crate::desktop::onboarding::permission_warnings(ui.platform.permissions.for_dictation());
     if warnings.is_empty() {
         return None;
     }
@@ -174,17 +175,18 @@ pub(super) fn permission_rows(ui: &Ui) -> Option<Vec<(&'static str, &'static str
     if !ui.platform.caps.permissions {
         return None;
     }
-    let rows = crate::desktop::onboarding::permission_warnings(ui.platform.permissions)
-        .into_iter()
-        .map(|warning| {
-            let (key, name, _) = permission_copy(
-                warning.kind,
-                ui.platform.accessibility_renamed,
-                ui.platform.accessibility_drag_supported,
-            );
-            (key, name)
-        })
-        .collect::<Vec<_>>();
+    let rows =
+        crate::desktop::onboarding::permission_warnings(ui.platform.permissions.for_dictation())
+            .into_iter()
+            .map(|warning| {
+                let (key, name, _) = permission_copy(
+                    warning.kind,
+                    ui.platform.accessibility_renamed,
+                    ui.platform.accessibility_drag_supported,
+                );
+                (key, name)
+            })
+            .collect::<Vec<_>>();
     (!rows.is_empty()).then_some(rows)
 }
 
@@ -232,7 +234,7 @@ pub(super) fn update_shown_permissions(ui: &mut Ui) {
             || (ui.tour.is_none() && !ui.labs_open && ui.pane == Pane::General);
         if setup_showing
             && matches!(
-                ui.platform.permissions.accessibility,
+                ui.platform.permissions.for_dictation().accessibility,
                 PermissionState::NeedsRequest | PermissionState::NeedsSettings
             )
         {

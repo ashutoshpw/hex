@@ -421,6 +421,19 @@ impl InputMonitor {
         let policy = Arc::new(Mutex::new(TapPolicy::None));
         let tap_policy = policy.clone();
         let pending = PendingInputEvents::default();
+        // Menu and API captures use the same worker, but require neither
+        // a global event tap nor the physical keyboard tracker.
+        if crate::desktop::onboarding::manual::active() {
+            return Ok(Self {
+                events,
+                activity,
+                pending,
+                policy,
+                run_loop,
+                worker: None,
+                _physical_keys: None,
+            });
+        }
         let tap_pending = pending.clone();
         let worker = thread::spawn(move || {
             run_event_tap(

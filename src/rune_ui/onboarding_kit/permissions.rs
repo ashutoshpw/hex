@@ -351,7 +351,27 @@ fn live_page(p: Paint, live: &Live, s: &Onboard, which: Perm) -> El {
     } else {
         el().key("none")
     };
-    let head = if windows {
+    let manual = (which == Perm::Accessibility
+        && mic_ready
+        && live.offer_manual
+        && live.accessibility != ItemStatus::Ready)
+        .then(|| {
+            Button::new("Use menu bar and copy to clipboard")
+                .variant(ButtonVariant::Neutral)
+                .on_press(super::live::use_menu_bar)
+                .build_push(k)
+                .key("manual-dictation")
+                .transition(arrives())
+        });
+    let head = if manual.is_some() {
+        heading_with(
+            p,
+            motion,
+            which,
+            tr("Make it work everywhere"),
+            "Allow shortcuts and automatic paste, or start and stop from Hex’s menu bar and paste with ⌘V.",
+        )
+    } else if windows {
         heading_with(
             p,
             motion,
@@ -385,7 +405,15 @@ fn live_page(p: Paint, live: &Live, s: &Onboard, which: Perm) -> El {
             s.reduced.get(),
         ))
         .children(relaunch)
-        .child(row().key("action").h(ACTION_H).center().child(action))
+        .child(
+            row()
+                .key("action")
+                .h(ACTION_H)
+                .center()
+                .gap(8.0)
+                .child(action)
+                .children(manual),
+        )
 }
 
 /// GNOME and KDE on Wayland: Hex pastes through the desktop's

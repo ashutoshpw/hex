@@ -67,7 +67,28 @@ pub struct SetupStatus {
     pub transcription_model: bool,
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) mod manual;
+
 impl SetupStatus {
+    /// Project the requirements for this listener only. Keep the OS result
+    /// intact for diagnostics and for every real keystroke check.
+    pub(crate) fn for_dictation(self) -> Self {
+        #[cfg(target_os = "macos")]
+        if manual::active() {
+            return self.without_shortcuts();
+        }
+        self
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn without_shortcuts(self) -> Self {
+        Self {
+            accessibility: PermissionState::Ready,
+            ..self
+        }
+    }
+
     pub fn ready(self) -> bool {
         self.microphone == PermissionState::Ready
             && self.accessibility == PermissionState::Ready
@@ -943,6 +964,8 @@ fn relaunched_at_consumed(marker: &Path) -> Option<u64> {
     fs::read_to_string(marker).ok()?.trim().parse().ok()
 }
 
+const MANUAL_DICTATION: &str = "onboarding-manual-dictation";
+
 /// The marker for a Restart Hex already spent on macOS 27.3's missing
 /// keystroke grant. The post-event preflight re-reads only on launch, so one
 /// restart is offered per pending grant; after it, a row that stays untrusted
@@ -1129,6 +1152,7 @@ pub(crate) fn reset_at(directory: &Path) -> color_eyre::Result<()> {
         "onboarding-step",
         "onboarding-relaunch",
         POST_EVENT_RESTART,
+        MANUAL_DICTATION,
     ] {
         match fs::remove_file(directory.join(marker)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -1214,7 +1238,10 @@ pub fn setup_settled(status: SetupStatus, model_installed: bool) -> bool {
 /// uses the installed file as it is, so recognition must not wait for the
 /// check that only Settings and `hex model use` run.
 pub fn launch_ready(selection: &TranscriptionSelection) -> bool {
-    setup_settled(status(selection), model_installed(selection))
+    setup_settled(
+        status(selection).for_dictation(),
+        model_installed(selection),
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -2038,6 +2065,38 @@ mod tests {
     }
 
     #[test]
+    fn manual_dictation_only_relaxes_the_keyboard_requirement() {
+        let restricted = SetupStatus {
+            accessibility: PermissionState::NeedsSettings,
+            ..ready_status()
+        };
+        assert!(!restricted.ready());
+        assert!(restricted.without_shortcuts().ready());
+        assert_eq!(restricted.accessibility, PermissionState::NeedsSettings);
+        for microphone in [
+            PermissionState::NeedsRequest,
+            PermissionState::NeedsSettings,
+            PermissionState::NeedsRestart,
+        ] {
+            assert!(
+                !SetupStatus {
+                    microphone,
+                    ..restricted
+                }
+                .without_shortcuts()
+                .ready()
+            );
+        }
+        let waiting = SetupStatus {
+            transcription_model: false,
+            ..restricted
+        }
+        .without_shortcuts();
+        assert!(!setup_settled(waiting, false));
+        assert!(setup_settled(waiting, true));
+    }
+
+    #[test]
     fn permission_statuses_flip_live() {
         let mut flow = Flow::new(Step::Setup, fresh_status(), true, true);
         assert_eq!(
@@ -2452,7 +2511,9 @@ mod tests {
         assert!(!post_event_restart_recorded_at(&directory));
         record_post_event_restart_at(&directory).unwrap();
         assert!(post_event_restart_recorded_at(&directory));
+        write_owner_only_marker(&directory.join(MANUAL_DICTATION), false).unwrap();
         reset_at(&directory).unwrap();
+        assert!(!directory.join(MANUAL_DICTATION).exists());
         assert!(!post_event_restart_recorded_at(&directory));
         let _ = fs::remove_dir_all(&directory);
     }

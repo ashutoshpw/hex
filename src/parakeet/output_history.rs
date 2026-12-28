@@ -9,6 +9,17 @@ use crate::dictation::modes::output::{
 use crate::dictation::paste_last::LastDictation;
 use crate::paste::PasteMode;
 
+/// Use the existing no-keystroke targets, which even YOLO cannot
+/// override. API, print and translation results stay off the clipboard.
+fn manual_target(target: TranscriptionTarget) -> TranscriptionTarget {
+    use TranscriptionTarget::*;
+    match target {
+        Paste => CopyOnlyPaste,
+        RawPaste => RawCopyOnlyPaste,
+        other => other,
+    }
+}
+
 /// Delivers a finished dictation. A YOLO send leaves its Return in
 /// `pending` for the output worker to press once its window ends.
 pub(super) fn deliver_completed(
@@ -20,6 +31,11 @@ pub(super) fn deliver_completed(
     history: Option<&History>,
     pending: &mut PendingSend,
 ) -> Result<String, String> {
+    let target = if crate::desktop::onboarding::manual::active() {
+        manual_target(target)
+    } else {
+        target
+    };
     let paste_started = Instant::now();
     let timings = completed.timings;
     let return_to = completed.return_to;
@@ -225,4 +241,24 @@ pub(super) fn paste_last(
     };
     paste(last.text(), mode).map_err(|error| error.to_string())?;
     Ok(last.text().to_owned())
+}
+
+#[test]
+fn manual_output_never_posts_keys_or_copies_api_results() {
+    use TranscriptionTarget::*;
+    for (target, expected) in [(Paste, CopyOnlyPaste), (RawPaste, RawCopyOnlyPaste)] {
+        let manual = manual_target(target);
+        assert_eq!(manual, expected);
+        assert_eq!(
+            InsertPlan::decide(manual, true, false, false),
+            Some(InsertPlan::CopyOnly)
+        );
+    }
+    for target in [Service, Print, RawPrint, Translate] {
+        assert_eq!(manual_target(target), target);
+        assert_eq!(
+            InsertPlan::decide(manual_target(target), true, true, false),
+            None
+        );
+    }
 }

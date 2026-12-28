@@ -1075,7 +1075,7 @@ fn status(
                 .unwrap_or_default(),
         },
         permissions: PermissionReport {
-            ready: setup.ready(),
+            ready: setup.for_dictation().ready(),
             microphone: permission(setup.microphone),
             accessibility: permission(setup.accessibility),
             transcription_model: if remote_dictation {

@@ -521,6 +521,7 @@ impl PlatformState {
             transcription_model,
             ..self.permissions
         }
+        .for_dictation()
     }
 
     /// Adopts what the window host's login item reported: `None` where the

@@ -358,6 +358,7 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
     // it is: setup is not what an upgrade needs to reopen, but a missing
     // permission still is. Remote dictation runs no local model, so setup is ready
     // without one; the microphone and Accessibility still gate it.
+    crate::desktop::onboarding::manual::restore();
     let setup_ready = runtime::launch_ready(&settings);
     crate::desktop::onboarding::recheck_after_identity_change(&mut settings, setup_ready);
     let onboarding_completed = crate::desktop::onboarding::completion_recorded();
