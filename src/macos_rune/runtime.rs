@@ -182,6 +182,7 @@ pub(super) fn launch_ready(settings: &AppSettings) -> bool {
             transcription_model: true,
             ..crate::desktop::onboarding::status_with_transcription_model(false)
         }
+        .for_dictation()
         .ready();
     }
     crate::desktop::onboarding::launch_ready(&settings.transcription)

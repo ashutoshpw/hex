@@ -70,6 +70,7 @@ pub(crate) struct Live {
     /// macOS asks for Microphone and Accessibility; Windows only shows the
     /// Microphone row while its privacy switch is off.
     pub(crate) accessibility_row: bool,
+    pub(crate) offer_manual: bool,
     /// macOS 27 calls Accessibility "Device Control and Data Access", and
     /// 27.3 calls it "System & App Protection Override".
     pub(crate) accessibility_renamed: bool,
@@ -388,6 +389,7 @@ pub(in crate::rune_ui) fn open(ui: &mut Ui) {
         release_microphone: ui.settings.release_microphone_while_idle,
         restart: false,
         accessibility_row: ui.platform.caps.permissions,
+        offer_manual: false,
         accessibility_renamed: ui.platform.accessibility_renamed,
         accessibility_drag_supported: ui.platform.accessibility_drag_supported,
         reopen: false,
@@ -647,6 +649,7 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     if let Some(view) = &view {
         live.microphone = view.microphone;
         live.accessibility = view.accessibility;
+        live.offer_manual = live_window && ui.platform.accessibility_split;
         live.restart = view.restart;
         if view.practice == Practice::TooShort && live.practice != Practice::TooShort {
             s.taps = s.taps.saturating_add(1);
@@ -721,6 +724,12 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     // Hex's state arrives between frames, so the first run keeps polling;
     // a fixture shows one moment and stays still.
     advance_to(s, now, tx);
+    // The practice game waits for a global shortcut we deliberately
+    // never register. Keep the model download and its retry UI intact.
+    #[cfg(target_os = "macos")]
+    if live_window && s.step() == Step::Try && crate::desktop::onboarding::manual::active() {
+        s.skip_optional();
+    }
     let ready = s.step() == Step::Ready;
     if live_window && ui.is_on_screen() {
         tx.wake_after(FRAME);
@@ -940,6 +949,23 @@ pub(super) fn paste_later(ui: &mut Ui) {
     if let Some(s) = ui.first_run.as_mut() {
         s.move_on();
     }
+}
+
+pub(super) fn use_menu_bar(ui: &mut Ui) {
+    #[cfg(target_os = "macos")]
+    if ui.live()
+        && ui.platform.accessibility_split
+        && ui.platform.permissions.microphone == crate::desktop::onboarding::PermissionState::Ready
+        && ui.platform.permissions.accessibility
+            != crate::desktop::onboarding::PermissionState::Ready
+    {
+        crate::desktop::onboarding::manual::enable();
+        if let Some(live) = ui.first_run.as_mut().and_then(|s| s.live.as_mut()) {
+            live.checked = None;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = ui;
 }
 
 /// "Restart Hex" once macOS applies a grant only after a restart. On macOS

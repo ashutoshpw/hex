@@ -473,6 +473,10 @@ pub fn dictation_audio_max_count() -> Option<usize> {
 /// time the status item refreshes, about twice a second).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn hide_menu_bar_icon() -> bool {
+    #[cfg(target_os = "macos")]
+    if crate::desktop::onboarding::manual::active() {
+        return false;
+    }
     feature_on(Feature::HideMenuBarIcon)
 }
 
@@ -701,6 +705,10 @@ pub fn pause_menu() -> bool {
 /// the runtime as it publishes, and by the row's action).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn dictation_menu() -> bool {
+    #[cfg(target_os = "macos")]
+    if crate::desktop::onboarding::manual::active() {
+        return true;
+    }
     feature_on(Feature::DictationMenu)
 }
 
